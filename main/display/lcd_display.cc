@@ -1,4 +1,5 @@
 #include "lcd_display.h"
+#include "application.h"
 #include "assets/lang_config.h"
 #include "gif/lvgl_gif.h"
 #include "lvgl_theme.h"
@@ -335,6 +336,11 @@ LcdDisplay::~LcdDisplay() {
         esp_timer_delete(preview_timer_);
     }
 
+    if (screensaver_timer_ != nullptr) {
+        esp_timer_stop(screensaver_timer_);
+        esp_timer_delete(screensaver_timer_);
+    }
+
     if (preview_image_ != nullptr) {
         lv_obj_del(preview_image_);
     }
@@ -544,6 +550,7 @@ void LcdDisplay::SetChatMessage(const char* role, const char* content) {
         ESP_LOGW(TAG, "SetChatMessage('%s', '%s') called before SetupUI() - message will be lost!",
                  role, content);
     }
+    NotifyUiActivity();
     DisplayLockGuard lock(this);
     if (content_ == nullptr) {
         if (setup_ui_called_) {
@@ -1120,6 +1127,7 @@ void LcdDisplay::SetChatMessage(const char* role, const char* content) {
         ESP_LOGW(TAG, "SetChatMessage('%s', '%s') called before SetupUI() - message will be lost!",
                  role, content);
     }
+    NotifyUiActivity();
     DisplayLockGuard lock(this);
     if (chat_message_label_ == nullptr) {
         if (setup_ui_called_) {
@@ -1175,10 +1183,149 @@ void LcdDisplay::ClearChatMessages() {
 }
 #endif
 
+void LcdDisplay::ApplyEmojiLayout(bool fullscreen) {
+#if CONFIG_USE_WECHAT_MESSAGE_STYLE
+    // The WeChat layout already centres emoji_box_ over the screen and stacks
+    // the chat bubbles above it, so there is no separate face mode.
+    (void)fullscreen;
+#else
+    if (emoji_image_ == nullptr) {
+        return;
+    }
+    // emoji_box_ is already centred and sits above the background container and
+    // below the status bars, so a panel-sized image needs no z-order change: it
+    // fills the screen behind the status text and the chat strip.
+    lv_obj_set_size(emoji_image_, fullscreen ? LV_HOR_RES : LV_SIZE_CONTENT,
+                    fullscreen ? LV_VER_RES : LV_SIZE_CONTENT);
+    lv_obj_center(emoji_image_);
+#endif
+}
+
+void LcdDisplay::NotifyUiActivity() {
+    // Only a timestamp is updated here, so it is safe to call with or without
+    // the display lock. No LVGL object is touched.
+    last_activity_ms_.store(esp_timer_get_time());
+}
+
+void LcdDisplay::SetEmojiCollection(std::shared_ptr<EmojiCollection> collection) {
+    // The screensaver needs a resting face. A collection without one leaves
+    // the timer off, so the board keeps its current behaviour and its power
+    // budget.
+    if (collection == nullptr || collection->GetEmojiImage(IDLE_SCREENSAVER_EMOTION) == nullptr) {
+        return;
+    }
+    StartScreensaverTimer();
+}
+
+void LcdDisplay::StartScreensaverTimer() {
+    if (screensaver_timer_ != nullptr) {
+        return;
+    }
+    // One tick per second is enough to notice that the device fell asleep or
+    // woke up.
+    esp_timer_create_args_t screensaver_timer_args = {
+        .callback =
+            [](void* arg) {
+                LcdDisplay* display = static_cast<LcdDisplay*>(arg);
+                display->ScheduleScreensaverUpdate();
+            },
+        .arg = this,
+        .dispatch_method = ESP_TIMER_TASK,
+        .name = "screensaver_timer",
+        .skip_unhandled_events = true,
+    };
+    esp_timer_create(&screensaver_timer_args, &screensaver_timer_);
+    last_activity_ms_.store(esp_timer_get_time());
+    esp_timer_start_periodic(screensaver_timer_, 1000000);
+}
+
+void LcdDisplay::ScheduleScreensaverUpdate() {
+    // The timer runs outside the main task, so the update is scheduled there.
+    // The face is then only touched from the main task, like any other
+    // emotion, and the screen is never changed while another task holds the
+    // display lock.
+    if (screensaver_update_pending_.exchange(true)) {
+        return;
+    }
+    Application::GetInstance().Schedule([this]() {
+        screensaver_update_pending_.store(false);
+        UpdateIdleScreensaver();
+    });
+}
+
+bool LcdDisplay::HasIdleScreensaverEmotion() const {
+    auto lvgl_theme = static_cast<LvglTheme*>(current_theme_);
+    auto collection = lvgl_theme != nullptr ? lvgl_theme->emoji_collection() : nullptr;
+    return collection != nullptr &&
+           collection->GetEmojiImage(IDLE_SCREENSAVER_EMOTION) != nullptr;
+}
+
+void LcdDisplay::UpdateIdleScreensaver() {
+    if (!setup_ui_called_ || !screensaver_supported_) {
+        return;
+    }
+
+    auto& app = Application::GetInstance();
+    bool idle = app.GetDeviceState() == kDeviceStateIdle;
+    int64_t quiet_ms = esp_timer_get_time() - last_activity_ms_.load();
+    int64_t timeout_ms = static_cast<int64_t>(CONFIG_LCD_IDLE_SCREENSAVER_TIMEOUT) * 1000;
+
+    if (screensaver_active_) {
+        if (!idle || quiet_ms < timeout_ms) {
+            StopIdleScreensaver();
+        }
+        return;
+    }
+
+    if (!idle || quiet_ms < timeout_ms) {
+        return;
+    }
+    if (!HasIdleScreensaverEmotion()) {
+        // The collection of this board has no resting face, so the screensaver
+        // is not for this board and it stays quiet.
+        screensaver_supported_ = false;
+        return;
+    }
+    StartIdleScreensaver();
+}
+
+void LcdDisplay::StartIdleScreensaver() {
+    screensaver_internal_emotion_ = true;
+    bool shown = SetEmotion(IDLE_SCREENSAVER_EMOTION);
+    screensaver_internal_emotion_ = false;
+    if (!shown) {
+        screensaver_supported_ = false;
+        return;
+    }
+    screensaver_active_ = true;
+    ESP_LOGI(TAG, "Idle screensaver started");
+}
+
+void LcdDisplay::StopIdleScreensaver() {
+    if (!screensaver_active_) {
+        return;
+    }
+    screensaver_active_ = false;
+    // Waking up starts a new quiet period, so Lila stays awake for the whole
+    // timeout before she rests again.
+    last_activity_ms_.store(esp_timer_get_time());
+    // Only the face that the screensaver put to sleep is replaced: an emotion
+    // that arrived while Lila slept stays on the screen.
+    if (current_emotion_ == IDLE_SCREENSAVER_EMOTION) {
+        screensaver_internal_emotion_ = true;
+        SetEmotion("neutral");
+        screensaver_internal_emotion_ = false;
+    }
+    ESP_LOGI(TAG, "Idle screensaver stopped");
+}
+
 bool LcdDisplay::SetEmotion(const char* emotion) {
     if (!setup_ui_called_) {
         ESP_LOGW(TAG, "SetEmotion('%s') called before SetupUI() - emotion will not be displayed!",
                  emotion);
+    }
+    if (!screensaver_internal_emotion_) {
+        NotifyUiActivity();
     }
     if (emoji_image_ == nullptr) {
         if (setup_ui_called_) {
@@ -1213,8 +1360,12 @@ bool LcdDisplay::SetEmotion(const char* emotion) {
         lv_label_set_text(emoji_label_, utf8);
         lv_obj_add_flag(emoji_image_, LV_OBJ_FLAG_HIDDEN);
         lv_obj_remove_flag(emoji_label_, LV_OBJ_FLAG_HIDDEN);
+        ApplyEmojiLayout(false);
         // The glyph is this emotion's own, from noto_emoji or material_symbols, not a
         // stand-in - so the request was honoured.
+        if (emotion != nullptr) {
+            current_emotion_ = emotion;
+        }
         return true;
     }
 
@@ -1231,6 +1382,11 @@ bool LcdDisplay::SetEmotion(const char* emotion) {
         gif_controller_ = std::make_unique<LvglGif>(image->image_dsc());
 
         if (gif_controller_->IsLoaded()) {
+            // A collection whose frames cover the whole panel is treated as
+            // the device face; smaller GIFs stay next to the status bar.
+            auto gif_dsc = gif_controller_->image_dsc();
+            ApplyEmojiLayout(gif_dsc != nullptr && gif_dsc->header.w >= LV_HOR_RES);
+
             // Set up frame update callback
             gif_controller_->SetFrameCallback(
                 [this]() { lv_image_set_src(emoji_image_, gif_controller_->image_dsc()); });
@@ -1253,7 +1409,11 @@ bool LcdDisplay::SetEmotion(const char* emotion) {
         lv_image_set_src(emoji_image_, image->image_dsc());
         lv_obj_add_flag(emoji_label_, LV_OBJ_FLAG_HIDDEN);
         lv_obj_remove_flag(emoji_image_, LV_OBJ_FLAG_HIDDEN);
+        ApplyEmojiLayout(false);
         shown = true;
+    }
+    if (shown && emotion != nullptr) {
+        current_emotion_ = emotion;
     }
 
 #if CONFIG_USE_WECHAT_MESSAGE_STYLE

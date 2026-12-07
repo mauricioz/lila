@@ -1005,6 +1005,16 @@ config USE_MULTILINE_CHAT_MESSAGE
         When disabled (default), a single-line horizontally scrolling label
         is shown at the bottom of the screen.
 
+config LCD_IDLE_SCREENSAVER_TIMEOUT
+    int "Idle screensaver timeout in seconds"
+    range 5 600
+    default 20
+    help
+        Seconds without activity before an LCD face falls back to the resting
+        animation of the emoji collection. The screensaver only runs when the
+        collection provides the "idle" emotion, so a board without it keeps
+        the current behaviour.
+
 choice WAKE_WORD_TYPE
     prompt "Wake Word Implementation Type"
     default WAKE_WORD_DISABLED

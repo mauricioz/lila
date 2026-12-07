@@ -18,6 +18,42 @@ SPEC.loader.exec_module(BUILD)
 
 
 class BuildDefaultAssetsTest(unittest.TestCase):
+    def test_local_emoji_collection_is_used_before_noto_fonts(self):
+        path = BUILD.get_emoji_collection_path(
+            "lila-gif", str(ROOT / "components" / "noto-fonts"), project_root=str(ROOT)
+        )
+        self.assertEqual(Path(path), ROOT / "main" / "assets" / "emoji" / "lila-gif")
+        # The 21 emotions the server can send plus "idle", the resting face of
+        # the idle screensaver.
+        names = {item.stem for item in Path(path).glob("*.gif")}
+        self.assertEqual(
+            names,
+            {
+                "angry",
+                "confident",
+                "confused",
+                "cool",
+                "crying",
+                "delicious",
+                "embarrassed",
+                "funny",
+                "happy",
+                "idle",
+                "kissy",
+                "laughing",
+                "loving",
+                "neutral",
+                "relaxed",
+                "sad",
+                "shocked",
+                "silly",
+                "sleepy",
+                "surprised",
+                "thinking",
+                "winking",
+            },
+        )
+
     def test_text_font_metadata_uses_bundle_charset_size_and_bpp(self):
         with tempfile.TemporaryDirectory() as directory:
             assets = Path(directory)
