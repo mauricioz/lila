@@ -36,11 +36,17 @@ step-by-step guide from an empty machine to a working device.
   section that only exists in one language, a variation page that deviates
   from the template or a chooser that disagrees with its pages fails the pull
   request.
-- `main/assets/emoji/lila-gif/`: 21 animated 240x240 eye emotions for Lila,
-  one per emotion the server sends, with a Pillow generator and a README that
-  documents the design and how to regenerate the collection. The eyes have
-  long curved lashes, an eyeliner wing and a violet iris, and the whole set is
-  about 258 KiB.
+- `main/assets/emoji/lila-gif/`: 22 animated 240x240 faces for Lila, one per
+  emotion the server sends plus the resting face of the idle screensaver, with
+  a Pillow generator and a README that documents the design and how to
+  regenerate the collection. The eyes have long curved lashes, an eyeliner
+  wing and a violet iris, and the whole set is about 271 KiB.
+- An idle screensaver for the LCD layout: after 20 seconds without activity,
+  and only while the device is idle, Lila rests her face with half-closed
+  eyes, a drifting moon and blinking stars. The wake word, a notification, a
+  message or any other device state wakes her up. The timeout is
+  `LCD_IDLE_SCREENSAVER_TIMEOUT` and the resting face is the `idle` emotion
+  of the collection, so a board without it keeps its current behaviour.
 
 ### Changed
 

@@ -1,9 +1,9 @@
 # Lila eyes
 
-The `wk-esp32s3-dev` build shows Lila's face as 21 animated 240x240 GIFs, one
-per emotion the server can send. This directory is the collection: the build
-packs it through the `lila-gif` emoji collection selected in
-`main/CMakeLists.txt`.
+The `wk-esp32s3-dev` build shows Lila's face as 22 animated 240x240 GIFs, one
+per emotion the server can send plus the resting face of the idle screensaver.
+This directory is the collection: the build packs it through the `lila-gif`
+emoji collection selected in `main/CMakeLists.txt`.
 
 ## Design
 
@@ -15,9 +15,12 @@ packs it through the `lila-gif` emoji collection selected in
   violet, pink for the blush and hearts, tear blue for the drops.
 - 26 to 40 frames per loop at 100 ms per frame, so each loop lasts 3 to 4 s.
 - 240x240 pixels, the panel resolution of the `wk-esp32s3-dev` build.
+- `idle` is not a server emotion: it is the resting face that the idle
+  screensaver shows after 20 seconds without activity, with half-closed eyes,
+  a drifting crescent moon and three stars that blink slowly.
 
 The small palette and the taut loops are deliberate: the whole collection is
-about 258 KiB, which fits in the 4 MB assets partition next to the 16 px
+about 271 KiB, which fits in the 4 MB assets partition next to the 16 px
 common font.
 
 | Emotion | Frames | Emotion | Frames |
@@ -31,7 +34,8 @@ common font.
 | `embarrassed` | 30 | `sleepy` | 40 |
 | `funny` | 30 | `surprised` | 26 |
 | `happy` | 32 | `thinking` | 30 |
-| `kissy` | 30 | `winking` | 30 |
+| `idle` | 40 | `winking` | 30 |
+| `kissy` | 30 | | |
 | `laughing` | 32 | | |
 
 ## Regenerating

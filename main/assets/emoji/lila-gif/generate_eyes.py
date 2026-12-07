@@ -250,6 +250,12 @@ def zz(d, phase):
                 d.line([(x, y + s), (x + s, y + s)], fill=WHITE, width=3)
 
 
+def moon(d, cx, cy, r=13):
+    """A crescent: a white disc with a black disc biting into its right side."""
+    d.ellipse((cx - r, cy - r, cx + r, cy + r), fill=WHITE)
+    d.ellipse((cx - r + 7, cy - r + 1, cx + r + 7, cy + r + 1), fill=BLACK)
+
+
 def question(d, x, y):
     d.arc((x - 12, y - 26, x + 12, y + 2), 200, 20, fill=WHITE, width=4)
     d.line([(x + 8, y - 2), (x, y + 12)], fill=WHITE, width=4)
@@ -579,6 +585,30 @@ def kissy():
     return frames
 
 
+def idle():
+    """The resting face of the idle screensaver."""
+    frames = []
+    for f in range(40):
+        img, d = new_scene()
+        t = f / 40.0
+        # A crescent moon drifts across the top of the screen.
+        moon_x = 150 + round(40 * math.sin(2 * math.pi * t - math.pi / 2))
+        moon(d, moon_x, 46, 13)
+        # Three stars blink slowly.
+        for i, (sx, sy) in enumerate(((34, 52), (58, 84), (208, 70))):
+            lit = (f // 5 + i) % 3 == 0
+            star(d, sx, sy, 5 if lit else 3, WHITE if lit else LILAC)
+        # The eyes rest half closed and blink once per loop.
+        blink = f in (24, 25)
+        for cx in EYE_CX:
+            if blink:
+                closed_eye(d, cx, EYE_CY + 2, happy=True, lash_scale=1.1)
+            else:
+                open_eye(img, d, cx, EYE_CY + 2, 0.52, 0, 4)
+        frames.append(img)
+    return frames
+
+
 EMOTIONS = {
     "angry": angry,
     "confident": confident,
@@ -589,6 +619,7 @@ EMOTIONS = {
     "embarrassed": embarrassed,
     "funny": funny,
     "happy": happy,
+    "idle": idle,
     "kissy": kissy,
     "laughing": laughing,
     "loving": loving,

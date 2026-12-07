@@ -37,6 +37,13 @@ protected:
     esp_pm_lock_handle_t pm_lock_ = nullptr;
     lv_display_t* display_ = nullptr;
 
+    // Writes the status label. The caller must hold the display lock.
+    void SetStatusText(const char* status);
+    // Any change of the screen counts as activity for the idle screensaver.
+    // Implementations must not touch LVGL and must not take the display lock:
+    // it may already be held.
+    virtual void NotifyUiActivity() {}
+
     lv_obj_t* network_label_ = nullptr;
     lv_obj_t* status_label_ = nullptr;
     lv_obj_t* notification_label_ = nullptr;

@@ -143,25 +143,40 @@ LvglDisplay::~LvglDisplay() {
     }
 }
 
-void LvglDisplay::SetStatus(const char* status) {
-    if (!setup_ui_called_) {
-        ESP_LOGW(TAG, "SetStatus('%s') called before SetupUI() - message will be lost!", status);
-    }
-    DisplayLockGuard lock(this);
+void LvglDisplay::SetStatusText(const char* status) {
     if (status_label_ == nullptr) {
-        if (setup_ui_called_) {
-            ESP_LOGW(TAG,
-                     "SetStatus('%s') failed: status_label_ is nullptr (SetupUI() was called but "
-                     "label not created)",
-                     status);
-        }
         return;
     }
     lv_label_set_text(status_label_, status);
     lv_obj_remove_flag(status_label_, LV_OBJ_FLAG_HIDDEN);
-    lv_obj_add_flag(notification_label_, LV_OBJ_FLAG_HIDDEN);
+    if (notification_label_ != nullptr) {
+        lv_obj_add_flag(notification_label_, LV_OBJ_FLAG_HIDDEN);
+    }
+}
 
-    last_status_update_time_ = std::chrono::system_clock::now();
+void LvglDisplay::SetStatus(const char* status) {
+    if (!setup_ui_called_) {
+        ESP_LOGW(TAG, "SetStatus('%s') called before SetupUI() - message will be lost!", status);
+    }
+    bool updated = false;
+    {
+        DisplayLockGuard lock(this);
+        if (status_label_ == nullptr) {
+            if (setup_ui_called_) {
+                ESP_LOGW(TAG,
+                         "SetStatus('%s') failed: status_label_ is nullptr (SetupUI() was called but "
+                         "label not created)",
+                         status);
+            }
+        } else {
+            SetStatusText(status);
+            updated = true;
+        }
+    }
+    if (updated) {
+        last_status_update_time_ = std::chrono::system_clock::now();
+        NotifyUiActivity();
+    }
 }
 
 void LvglDisplay::ShowNotification(const std::string& notification, int duration_ms) {
@@ -186,6 +201,7 @@ void LvglDisplay::ShowNotification(const char* notification, int duration_ms) {
     lv_label_set_text(notification_label_, notification);
     lv_obj_remove_flag(notification_label_, LV_OBJ_FLAG_HIDDEN);
     lv_obj_add_flag(status_label_, LV_OBJ_FLAG_HIDDEN);
+    NotifyUiActivity();
 
     esp_timer_stop(notification_timer_);
     ESP_ERROR_CHECK(esp_timer_start_once(notification_timer_, duration_ms * 1000));
@@ -224,7 +240,10 @@ void LvglDisplay::UpdateStatusBar(bool update_all) {
                 last_displayed_clock_min_ = cur_min;
                 char time_str[16];
                 strftime(time_str, sizeof(time_str), "%H:%M", tm_now);
-                SetStatus(time_str);
+                // The clock is not a user activity: writing it must not wake
+                // the idle screensaver up.
+                DisplayLockGuard lock(this);
+                SetStatusText(time_str);
             }
         } else {
             ESP_LOGW(TAG, "System time not set (tm_year=%d)", tm_now->tm_year);
